@@ -360,11 +360,13 @@ void cronHandlerCallback (char *cronCommand) {
 }
 
 
-static int psramInitialized = 0;
-
-// Example how to use PSRAM
+//   Example how to allocate and use PSRAM
+#if  CONFIG_IDF_TARGET_ESP32S3
 void *psramMemory( int memsize )
 {
+
+    static int psramInitialized = 0;
+
     // Initialize the PSRAM.
     if (!psramInitialized) {
          psramInitialized = 1;
@@ -385,8 +387,7 @@ void *psramMemory( int memsize )
     #if 0
     //  Write some data to the PSRAM.
     for (int i = 0; i < 1024; i++) {
-        p
-        sdRamBuffer[i] = i;
+        psdRamBuffer[i] = i;
     }
 
     // Free the PSRAM memory.
@@ -398,10 +399,11 @@ void *psramMemory( int memsize )
 
     return psdRamBuffer;
 }
+#endif
 
 
 void setup () {
-	delay (3000);  // Give VScode+PlatformIO time to open monitor terminal window's COM port
+    delay (3000);            // Give VScode+PlatformIO time to open monitor terminal window's COM port
     Serial.begin (115200);
     Serial.println (string (MACHINETYPE " (") + string ((int) ESP.getCpuFreqMHz ()) + (char *) " MHz) " HOSTNAME " SDK: " + ESP.getSdkVersion () + (char *) " " VERSION_OF_SERVERS " compiled at: " __DATE__ " " __TIME__); 
 
