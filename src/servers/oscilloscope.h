@@ -22,6 +22,13 @@
     // fixed size strings    
     #include "fsString.h"
 
+    #include "freertos/FreeRTOS.h"
+    #include "freertos/task.h"
+    #include "esp_log.h"
+    #include "esp_err.h"
+    #include "driver/adc.h"
+//    #include "esp_adc/adc_continuous.h"
+
 
 #ifndef __OSCILLOSCOPE__
   #define __OSCILLOSCOPE__
@@ -53,12 +60,26 @@
     // some ESP32 boards with I2S interface read analog values inverted, uncomment the following line to invert read values back again 
     // #define INVERT_I2S_READ
 
+    // use ESP32's continuous read DMA mode to improoves analog sampling rate (for a single signal), uncomment the following line to activate DMA mode
+    // https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/adc_continuous.html
+    // USE_ADC_CONTINUOUS_READ
+
+
+    #ifdef USE_ADC_CONTINUOUS_READ
+        #undef  USE_I2S_INTERFACE
+        #pragma message "Oscilloscope will use adc_continuous_read DMA mode (for monitoring a single analog signal) and adc1_get_raw (for monitoring double analog signals)."
+    #endif
 
     #ifdef USE_I2S_INTERFACE
         #pragma message "Oscilloscope will use I2S interface (for monitoring a single analog signal) and adc1_get_raw (for monitoring double analog signals)."
-    #else
+    #endif
+
+    #ifndef USE_ADC_CONTINUOUS_READ
+    #ifndef USE_I2S_INTERFACE
         #pragma message "I2S interface not used or present, Oscilloscope will use adc1_get_raw (for monitoring single and double analog signals)."
     #endif
+    #endif
+
 
     // #define OSCILLOSCOPE_READER_CORE 1 // 1 or 0                   // #define OSCILLOSCOPE_READER_CORE if you want oscilloscope reader to run on specific core    
     #ifndef OSCILLOSCOPE_READER_PRIORITY
@@ -993,6 +1014,145 @@
     #endif
 
 
+    #ifdef USE_ADC_CONTINUOUS_READ
+        void oscReader_analog_1_signal_dma (void *sharedMemory)
+        {
+            // *not needed* bool doAnalogRead =                 !strcmp (((oscSharedMemory *) sharedMemory)->readType, "analog");
+            // *not needed* bool unitIsMicroSeconds =           !strcmp (((oscSharedMemory *) sharedMemory)->samplingTimeUnit, "us");
+            int samplingTime =                  ((oscSharedMemory *) sharedMemory)->samplingTime;
+            bool positiveTrigger =              ((oscSharedMemory *) sharedMemory)->positiveTrigger;
+            bool negativeTrigger =              ((oscSharedMemory *) sharedMemory)->negativeTrigger;
+            unsigned char gpio1 =               (unsigned char) ((oscSharedMemory *) sharedMemory)->gpio1; // easier to check validity with unsigned char then with integer 
+            // * not needed * unsigned char gpio2 =               (unsigned char) ((oscSharedMemory *) sharedMemory)->gpio2; // easier to check validity with unsigned char then with integer
+            // * not needed * unsigned char noOfSignals = 1; if (gpio2 <= 39) noOfSignals = 2;  // monitor 1 or 2 signals
+            adc1_channel_t adcchannel1 =        ((oscSharedMemory *) sharedMemory)->adcchannel1;
+            // * not needed * adc1_channel_t adcchannel2 =        ((oscSharedMemory *) sharedMemory)->adcchannel2;
+            int positiveTriggerTreshold =       ((oscSharedMemory *) sharedMemory)->positiveTriggerTreshold;
+            int negativeTriggerTreshold =       ((oscSharedMemory *) sharedMemory)->negativeTriggerTreshold;
+            unsigned long screenWidthTime =     ((oscSharedMemory *) sharedMemory)->screenWidthTime; 
+            oscSamples *readBuffer =            &((oscSharedMemory *) sharedMemory)->readBuffer;
+            oscSamples *sendBuffer =            &((oscSharedMemory *) sharedMemory)->sendBuffer;
+
+            // How many samples do we need to take? The following should be considered:
+            // (A) - at leastsampleRate * screenWidthTime / 1000000 + 1; (1 sample more than distance between them)
+            // (B) - it must be an even number, otherwise the last sample taken would be 0
+            // (C) - it must be at most OSCILLOSCOPE_I2S_BUFFER_SIZE - 1 (the 0-th sample in the buffer is reserved for "dummy" value)
+            // (D) - it must be at least 8 due to i2s_read limitations, if working in triggered modt we have to consider that at least 8 samples must be read (at second reading) for the rest of teh signal
+            // (E) - the first is2_read after the initialisation often contains false readings (0 all 16 bits are 0) at the beginning (normally at the first 6 samples read), let's always delete the first 8 samples read just to be on the safe side which wil also solve the problem (D)
+
+            // calculate correct sampling time so that it will prefectly aligh with sampleRate (regarding integer calculation rounding) and that the sample buffer is large enough 
+            unsigned long sampleRate = 1000000 / samplingTime; // samplingTime is in us
+            int noOfSamplesToTakeFirstTime = sampleRate * screenWidthTime / 1000000 + 1 + 8; // screenWIdhtTime is in us, 1 sample more than the distancesbetween them (A) (E)
+            while (samplingTime != 1000000 / sampleRate // integer clculation rounding missmatch
+              || (unsigned long) samplingTime * (OSCILLOSCOPE_I2S_BUFFER_SIZE - 1 - 1) < screenWidthTime // samples do not fill the screen (additional - 1 due to possible (B))
+              || noOfSamplesToTakeFirstTime > (OSCILLOSCOPE_I2S_BUFFER_SIZE - 1 - 1) // samples do not fit in the buffer (the first sample is dummy sample, additional - 1 due to (B))
+              || samplingTime < 4 // dummy values -2 and -3 are already taken for different types of buffer
+              || samplingTime < 7) // max ESP32 sampling rate = 150 kHz (sampling time >= 6.6 us)
+            {
+                samplingTime ++;
+                sampleRate = 1000000 / samplingTime;
+                noOfSamplesToTakeFirstTime = sampleRate * screenWidthTime / 1000000 + 1 + 8; // (A) (E)
+            }
+            if (noOfSamplesToTakeFirstTime % 2 != 0) noOfSamplesToTakeFirstTime ++; // (B)
+            if (noOfSamplesToTakeFirstTime <= 8) noOfSamplesToTakeFirstTime = 10; // (D), add at least 2 usefull samples
+
+            // Is samplingTime is too long for 15 bits, make a correction. Max sample time can be 32767 (15 bits) but since in some case actual sample time can be much larger than required le's keep it below 5000.
+            if (samplingTime > 32767) {
+                samplingTime = 32767;
+                __oscilloscope_h_debug__ ("oscReader_analog_1_signal_dma: oscReader_oscReader_analog_1_signal_dma] sampling with these parameters will not be precise");
+                #ifdef __DMESG__
+                    dmesg ("[oscilloscope][oscReader_oscReader_analog_1_signal_dma] sampling with these parameters will not be precise");
+                #endif
+            }
+
+
+            // Calculate screen refresh period. It sholud be arround 50 ms (sustainable screen refresh rate is arround 20 Hz) but it is better if it is a multiple value of screenWidthTime.
+            unsigned long screenRefreshMilliseconds; // screen refresh period
+            int noOfSamplesPerScreen = screenWidthTime / samplingTime; if (noOfSamplesPerScreen * samplingTime < screenWidthTime) noOfSamplesPerScreen ++;
+            unsigned long correctedScreenWidthTime = noOfSamplesPerScreen * samplingTime;                         
+            screenRefreshMilliseconds = correctedScreenWidthTime >= 50000 ? correctedScreenWidthTime / 1000 : ((50500 / correctedScreenWidthTime) * correctedScreenWidthTime) / 1000;
+            __oscilloscope_h_debug__ ("oscReader_analog_1_signal_i2s: samplingTime = " + String (samplingTime) + ", screenWidthTime = " + String (screenWidthTime));
+            __oscilloscope_h_debug__ ("oscReader_analog_1_signal_i2s: sampleRate = " + String (sampleRate) + ", noOfSamplesToTake = " + String (noOfSamplesToTakeFirstTime));
+            __oscilloscope_h_debug__ ("oscReader_analog_1_signal_i2s: screenRefreshMilliseconds = " + String (screenRefreshMilliseconds) + " ms (should be close to 50 ms), screen refresh frequency = " + String (1000.0 / screenRefreshMilliseconds) + " Hz (should be close to 20 Hz)");
+
+            // mark sendBuffer as already beeing sent, meaning it is free now
+            sendBuffer->samplesAreReady = true;
+
+            // thanks to gin66 (https://github.com/BojanJurca/Esp32_oscilloscope/issues/19 we can also read GPIOs that were configured for OUTPUT or PWM
+            if (gpio1 <= 39) PIN_INPUT_ENABLE (GPIO_PIN_MUX_REG [gpio1]);
+            // * not needed * if (gpio2 <= 39) PIN_INPUT_ENABLE (GPIO_PIN_MUX_REG [gpio2]);
+
+            // wait for the START signal
+            while (((oscSharedMemory *) sharedMemory)->oscReaderState != START) delay (1);
+            ((oscSharedMemory *) sharedMemory)->oscReaderState = STARTED; 
+
+            // --- do the sampling, samplingTime and screenWidthTime are in us ---
+
+            // triggered or untriggered mode of operation
+            bool triggeredMode = positiveTrigger || negativeTrigger;
+            int noOfSamplesTaken;
+
+            TickType_t lastScreenRefreshTicks = xTaskGetTickCount ();               // for timing screen refresh intervals            
+
+            while (((oscSharedMemory *) sharedMemory)->oscReaderState == STARTED) { // sampling from the left of the screen - while not getting STOP signal
+
+                // Insert first dummy sample to read-buffer this tells javascript client to start drawing from the left of the screen. Please note that it also tells javascript client how many signals are in each sample
+                readBuffer->samplesI2sSignal [0].signal1 = -samplingTime; // no real data sample can look like this
+                // readBuffer->sampleCount = 1;
+                // take (the rest of the) samples that fit on one screen: https://www.instructables.com/The-Best-Way-for-Sampling-Audio-With-ESP32
+
+                // setupDMA
+                // setupI2S
+                esp_err_t err;
+                i2s_config_t i2s_config = { 
+                    .mode = (i2s_mode_t) (I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_ADC_BUILT_IN),
+                    .sample_rate = (uint32_t) 1000000 / samplingTime, // = samplingFrequency (samplingTime is in us),
+                    .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT, // could only get it to work with 32bits
+                    .channel_format = I2S_CHANNEL_FMT_ONLY_LEFT, // <- mono signal - stereo signal -> I2S_CHANNEL_FMT_RIGHT_LEFT, // although the SEL config should be left, it seems to transmit on right
+                    .communication_format = i2s_comm_format_t (I2S_COMM_FORMAT_STAND_I2S), //// I2S_COMM_FORMAT_STAND_I2S, // I2S_COMM_FORMAT_I2S_MSB, - deprecated
+                    .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1, // Interrupt level 1
+                    .dma_buf_count = 4, // number of buffers
+                    .dma_buf_len = noOfSamplesToTakeFirstTime, // samples per buffer
+                    .use_apll = true // false//,
+                    // .tx_desc_auto_clear = false,
+                    // .fixed_  mclk = 1
+                };
+
+                #define ADC_UNIT        ADC_UNIT_1
+                #define ADC_CHANNEL     ADC_CHANNEL_6   // GPIO34
+                #define ADC_ATTEN       ADC_ATTEN_DB_11
+                #define ADC_BIT_WIDTH   ADC_BITWIDTH_12
+                #define READ_LEN        256
+
+                adc_continuous_handle_cfg_t adc_config = {
+                    .max_store_buf_size = 1024, // Internal buffer
+                    .conv_frame_size = READ_LEN // Frame size per read
+                };
+                 ESP_ERROR_CHECK(adc_continuous_new_handle(&adc_config, &adc_handle));
+
+                adc_continuous_config_t dig_cfg = {
+                    .sample_freq_hz = 20000, // 20 kHz sampling
+                    .conv_mode = ADC_CONV_SINGLE_UNIT_1,
+                    .format = ADC_DIGI_OUTPUT_FORMAT_TYPE1
+                };
+
+                adc_digi_pattern_config_t adc_pattern = {
+                    .atten = ADC_ATTEN,
+                    .channel = ADC_CHANNEL,
+                    .unit = ADC_UNIT,
+                    .bit_width = ADC_BIT_WIDTH
+                };
+
+                dig_cfg.pattern_num = 1;
+                dig_cfg.adc_pattern = &adc_pattern;
+
+                ESP_ERROR_CHECK(adc_continuous_config(adc_handle, &dig_cfg));
+
+            }
+        }
+    #endif
+
+
     // oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender oscSender 
     
     void oscSender (void *sharedMemory) {
@@ -1417,6 +1577,10 @@
           #ifdef USE_I2S_INTERFACE
             if (sharedMemory.gpio2 > 39) // 1 signal only
                 oscReader = oscReader_analog_1_signal_i2s; // us sampling interval, 1 signal, (fast, DMA) I2S analog reader
+          #endif
+          #ifdef USE_ADC_CONTINUOUS_READ
+            if (sharedMemory.gpio2 > 39) // 1 signal only
+                oscReader = oscReader_analog_1_signal_dma; // us sampling interval, 1 signal, (fast, DMA) analog reader
           #endif
       }
       if (!strcmp (sharedMemory.samplingTimeUnit, "ms")) {
