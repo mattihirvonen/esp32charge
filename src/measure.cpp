@@ -58,7 +58,13 @@ Rmeasure INA module:
 #include <stdint.h>
 #include "Arduino.h"
 #include <Wire.h>
-#include <task.h>
+
+//#include <task.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_chip_info.h"
+#include "esp_idf_version.h"
+
 #include "INA219.h"
 #include "measure.h"
 

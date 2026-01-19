@@ -5,12 +5,18 @@
 #include "Arduino.h"
 #include "Wire.h"
 
+#if       CONFIG_IDF_TARGET_ESP32S3   // ESP32S3 (Seeed Studio XIAO)
 #define   USE_PSRAM     1
-#if       USE_PSRAM
-#define   HISTORY_SIZE  100000  // Count of data entries (ring buffer)
+#define   HISTORY_SIZE  100000        // Count of data entries (ring buffer)
+
+#elif     CONFIG_IDF_TARGET_ESP32     // NodeMCU-ESP32 (jOY-iT)
+#define   USE_PSRAM     0
+#define   HISTORY_SIZE  7000          // Count of data entries (ring buffer)
+#define   LED_BUILTIN   2
+
 #else
-#define   HISTORY_SIZE  10000   // Count of data entries (ring buffer)
-#endif // USE_PSRAM
+#error    "Unknown ESP32"
+#endif
 
 // History example:
 // - 10000 data samples * 8 bytes/sample => buffer size 80 kB
