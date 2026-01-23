@@ -65,6 +65,7 @@ Rmeasure INA module:
 #include "esp_chip_info.h"
 #include "esp_idf_version.h"
 
+#include "warnings.h"
 #include "INA219.h"
 #include "measure.h"
 
@@ -166,7 +167,7 @@ void vTaskMeasure( void * pvParameters )
 
     TickType_t        xLastWakeTime;
     const TickType_t  xFrequency = SAMPLE_PERIOD;   // in tick(s) [ms]
-    BaseType_t        xWasDelayed;
+    BaseType_t UNUSED xWasDelayed;
 
     Serial.print(  "Measure started on: Core ");
     Serial.println( xPortGetCoreID() );
@@ -188,7 +189,7 @@ void vTaskMeasure( void * pvParameters )
 
     // Initialise the xLastWakeTime variable with the current time.
     xLastWakeTime = xTaskGetTickCount ();
-    memset( (void*)timingDelay, sizeof(timingDelay), 0 );
+    memset( (void*)timingDelay, 0, sizeof(timingDelay) );
 
     // Select measurement history data memory
     #if USE_PSRAM
@@ -397,9 +398,9 @@ void MEASURE::begin( int scale_100 )
     Serial.println();
 
     #ifdef TASK_MEASURE_CORE
-    BaseType_t measure_taskCreated = xTaskCreatePinnedToCore (vTaskMeasure, "Measure", MEASURE_STACK_SIZE, NULL, tskMEASURE_PRIORITY, NULL, TASK_MEASURE_CORE);
+    BaseType_t UNUSED measure_taskCreated = xTaskCreatePinnedToCore (vTaskMeasure, "Measure", MEASURE_STACK_SIZE, NULL, tskMEASURE_PRIORITY, NULL, TASK_MEASURE_CORE);
     #else
-    BaseType_t measure_taskCreated = xTaskCreate (vTaskMeasure, "Measure", MEASURE_STACK_SIZE, NULL, tskMEASURE_PRIORITY, NULL);
+    BaseType_t UNUSED measure_taskCreated = xTaskCreate (vTaskMeasure, "Measure", MEASURE_STACK_SIZE, NULL, tskMEASURE_PRIORITY, NULL);
     #endif
 }
 
@@ -544,7 +545,7 @@ int MEASURE::getHistoryData( dataset_t *data, unsigned int index )
         wrix = history->wrix;     // "wrix" might change between sub sequent calls
         return 0;                 // to this function (by MEASURE task)
     }
-    // Check "index" argument validity
+    // Check "index" argument validity -- ToDo: fix compiler warning
     if ( !(-HISTORY_SIZE < index) && (index < HISTORY_SIZE) ) {
          memset( data, 0, sizeof(dataset_t) );
          #if  0
