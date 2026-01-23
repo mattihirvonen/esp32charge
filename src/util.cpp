@@ -35,6 +35,7 @@
 #include  "LittleFS.h"
 #endif
 
+#include  "warnings.h"
 #include  "util.h"
 #include  "measure.h"          // Object(s):  MEASURE
 
@@ -105,7 +106,7 @@ const char * UTIL::charge( int args, const char *arg1 )
     if ( args ) {
         if ( strstr(arg1, "sta") )
         {
-            int stat[22];
+            int stat[32];
 
             for ( int i = 0; i <= 21; i++ ) {
                 stat[i] = Measure.getStat( i );
@@ -185,7 +186,7 @@ static String jsonString( String name, String value )
 {
     char    text[64];
 
-    snprintf( text, sizeof(text),  ",\"%s\":\"%s\"", name, value );
+    snprintf( text, sizeof(text),  ",\"%s\":\"%s\"", name.c_str(), value.c_str() );
     return String (text);
 }
 
@@ -200,20 +201,20 @@ static String jsonValue3( String name, int value, int decimal )
     if ( decimal == 1 ) {
         integer    =  abs( value / 10 );
         fractional =  abs( value % 10 );
-        sprintf( text, ",\"%s\":\"%c%i.%01i\"", name, sign, integer, fractional );
+        sprintf( text, ",\"%s\":\"%c%i.%01i\"", name.c_str(), sign, integer, fractional );
     }
     else if ( decimal == 2 ) {
         integer    =  abs( value / 100 );
         fractional =  abs( value % 100 );
-        sprintf( text, ",\"%s\":\"%c%i.%02i\"", name, sign, integer, fractional );
+        sprintf( text, ",\"%s\":\"%c%i.%02i\"", name.c_str(), sign, integer, fractional );
     }
     else if ( decimal == 3 ) {
         integer    =  abs( value / 1000 );
         fractional =  abs( value % 1000 );
-        sprintf( text, ",\"%s\":\"%c%i.%03i\"", name, sign, integer, fractional );
+        sprintf( text, ",\"%s\":\"%c%i.%03i\"", name.c_str(), sign, integer, fractional );
     }
     else {
-        sprintf( text, ",\"%s\":\"%c%i\"",      name, sign, abs(value)          );
+        sprintf( text, ",\"%s\":\"%c%i\"",      name.c_str(), sign, abs(value)          );
     }
     return String (text);
 }
@@ -373,8 +374,8 @@ const char * doFWupdate ( void )
     bool error = false;
 
     if ( !isFirmwareUploaded ) {
-        Serial.println(F("Debug: Return with out rral firmware update"));
-        snprintf(reply, sizeof(reply), "Debug: Return with out rral firmware update\n");
+        Serial.println(F("Debug: Return with outreal firmware update"));
+        snprintf(reply, sizeof(reply), "Debug: Return without real firmware update\n");
         return reply;
 
     }
@@ -385,7 +386,10 @@ const char * doFWupdate ( void )
 
     File  firmware = fileSystem.open (fp, "r", false);
     if ( !firmware ) {
-        snprintf(reply, sizeof(reply), "Can not open file: %s", fp.c_str());
+        char fname[32];  // Dirty trick to suppress stringtruncate/suppress warning
+
+        strncpy( fname, fp.c_str(), sizeof(fname) );
+        snprintf(reply, sizeof(reply), "Can not open file: %s", fname);
         return reply;
     }
 
