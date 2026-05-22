@@ -4,13 +4,16 @@
 
 PlatformIO is nowdays out of date. PlatformIO do not support current existing newer
 ESP32 Arduino libraries (there are some library incompatibilities)
-- Project should concert to use *pioarduino*
+- Project should convert to use *pioarduino*
 - https://github.com/pioarduino/platform-espressif32
 
 Application should convert to use newer libraries for servers
 - https://github.com/BojanJurca/Thread-safe-ping-Arduino-library-for-ESP32.git
 - https://github.com/BojanJurca/Lightweight-Standard-Template-Library-STL-for-Arduino.git
 - https://github.com/BojanJurca/Multitasking-Http-Ftp-Telnet-Ntp-Smtp-Servers-and-clients-for-ESP32-Arduino-Library.git
+
+Look also ideas from my test project
+- https://github.com/mattihirvonen/Multitasking-server
 
 ### This project is for monitoring battery charge state [Ah] in sailing boat
 
