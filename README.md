@@ -1,5 +1,17 @@
 # ESP32 based battery charge measurement
 
+### NOTE(s):  2026-05-22 !!!
+
+PlatformIO is nowdays out of date. PlatformIO do not support current existing newer
+ESP32 Arduino libraries (there are some library incompatibilities)
+- Project should concert to use *pioarduino*
+- https://github.com/pioarduino/platform-espressif32
+
+Application should convert to use newer libraries for servers
+- https://github.com/BojanJurca/Thread-safe-ping-Arduino-library-for-ESP32.git
+- https://github.com/BojanJurca/Lightweight-Standard-Template-Library-STL-for-Arduino.git
+- https://github.com/BojanJurca/Multitasking-Http-Ftp-Telnet-Ntp-Smtp-Servers-and-clients-for-ESP32-Arduino-Library.git
+
 ### This project is for monitoring battery charge state [Ah] in sailing boat
 
 ADC measurement sample rate has choosen to be 50 ms for reason tiller pilot operation.
