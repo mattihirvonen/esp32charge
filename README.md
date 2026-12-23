@@ -12,8 +12,9 @@ Application should convert to use newer libraries for servers
 - https://github.com/BojanJurca/Lightweight-Standard-Template-Library-STL-for-Arduino.git
 - https://github.com/BojanJurca/Multitasking-Http-Ftp-Telnet-Ntp-Smtp-Servers-and-clients-for-ESP32-Arduino-Library.git
 
-Look also ideas from my test project
+Look ideas from my other project(s), which use newer versions of server library functions (2026-12-23)
 - https://github.com/mattihirvonen/Multitasking-server
+- https://github.com/mattihirvonen/ESPsunLogger
 
 ### This project is for monitoring battery charge state [Ah] in sailing boat
 
